@@ -1,0 +1,15 @@
+# Python
+backend/.venv/
+backend/__pycache__/
+**/*.py[cod]
+backend/database.db
+
+# Node.js
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+
+# Environment variables and secrets
+.env
+.env.*
+!.env.example

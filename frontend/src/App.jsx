@@ -1,63 +1,56 @@
 import { useEffect, useState } from "react";
 import {
-  Users,
-  UserPlus,
+  Plus,
   Search,
-  Activity,
-  Bed,
+  RotateCw,
   Pencil,
   Trash2,
-  LogOut,
-  RefreshCw,
   X,
-  CheckCircle,
-  AlertCircle,
+  Check,
+  AlertTriangle,
+  ArrowRightFromLine,
 } from "lucide-react";
 import api from "./api";
 import "./App.css";
 
-const initialForm = {
+const getToday = () => new Date().toLocaleDateString("en-CA");
+
+const makeInitialForm = () => ({
   name: "",
   age: "",
   gender: "",
   ward: "",
   department: "",
   doctor: "",
-  admission_date: "",
+  admission_date: getToday(),
   status: "Admitted",
-};
+});
 
-const options = {
+const OPTIONS = {
   gender: ["Male", "Female", "Other"],
   ward: ["General", "ICU", "Private"],
-  department: [
-    "General Medicine",
-    "Cardiology",
-    "Orthopedics",
-    "Pediatrics",
-  ],
-  doctor: [
-    "Dr. Rajesh",
-    "Dr. Priya",
-    "Dr. Kumar",
-    "Dr. Anitha",
-  ],
+  department: ["General Medicine", "Cardiology", "Orthopedics", "Pediatrics"],
+  doctor: ["Dr. Rajesh", "Dr. Priya", "Dr. Kumar", "Dr. Anitha"],
 };
+
+function formatPatientId(id) {
+  return `PT-${String(id).padStart(3, "0")}`;
+}
+
+function formatDate(isoDate) {
+  if (!isoDate) return "—";
+  const parts = isoDate.split("-");
+  if (parts.length !== 3) return isoDate;
+  const dt = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
+  return dt.toLocaleDateString("en-IN", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+  });
+}
 
 function App() {
   const [patients, setPatients] = useState([]);
-  const [search, setSearch] = useState("");
-  const [ward, setWard] = useState("");
-  const [department, setDepartment] = useState("");
-  const [doctor, setDoctor] = useState("");
-  const [showForm, setShowForm] = useState(false);
-  const [editingId, setEditingId] = useState(null);
-  const [form, setForm] = useState(initialForm);
-  const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState("");
-  const [formError, setFormError] = useState("");
-  const [success, setSuccess] = useState("");
   const [stats, setStats] = useState({
     total: 0,
     admitted: 0,
@@ -65,7 +58,21 @@ function App() {
     icu: 0,
   });
 
-  const today = new Date().toLocaleDateString("en-CA");
+  const [search, setSearch] = useState("");
+  const [ward, setWard] = useState("");
+  const [department, setDepartment] = useState("");
+  const [doctor, setDoctor] = useState("");
+  const [statusTab, setStatusTab] = useState("all");
+
+  const [showForm, setShowForm] = useState(false);
+  const [editingId, setEditingId] = useState(null);
+  const [form, setForm] = useState(makeInitialForm);
+
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const [formError, setFormError] = useState("");
+  const [toast, setToast] = useState("");
 
   async function loadStats() {
     try {
@@ -85,6 +92,9 @@ function App() {
         ...(ward && { ward }),
         ...(department && { department }),
         ...(doctor && { doctor }),
+        ...(statusTab === "Admitted" && { status: "Admitted" }),
+        ...(statusTab === "Discharged" && { status: "Discharged" }),
+        ...(statusTab === "ICU" && { ward: "ICU", status: "Admitted" }),
       };
       const response = await api.get("/patients", { params });
       setPatients(response.data);
@@ -93,7 +103,7 @@ function App() {
       setError(
         err.response?.data?.detail?.[0]?.msg ||
           err.response?.data?.detail ||
-          "Cannot connect to the backend. Check if the server is running."
+          "Could not reach the API server. Make sure the FastAPI backend is running."
       );
     } finally {
       setLoading(false);
@@ -101,19 +111,20 @@ function App() {
   }
 
   useEffect(() => {
-    loadStats();
-  }, []);
+    const timer = setTimeout(loadPatients, 250);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [search, ward, department, doctor, statusTab]);
 
   useEffect(() => {
-    const timer = setTimeout(loadPatients, 300);
-    return () => clearTimeout(timer);
-  }, [search, ward, department, doctor]);
-
-  const { total, admitted, discharged, icu } = stats;
+    if (!toast) return;
+    const t = setTimeout(() => setToast(""), 3500);
+    return () => clearTimeout(t);
+  }, [toast]);
 
   function openAddForm() {
     setEditingId(null);
-    setForm(initialForm);
+    setForm(makeInitialForm());
     setFormError("");
     setShowForm(true);
   }
@@ -135,313 +146,404 @@ function App() {
   }
 
   function updateField(e) {
-    setForm({
-      ...form,
+    setForm((prev) => ({
+      ...prev,
       [e.target.name]: e.target.value,
-    });
+    }));
   }
 
   async function savePatient(e) {
     e.preventDefault();
     setFormError("");
-    setSuccess("");
+    setToast("");
 
-    if (!/^[A-Za-z]+(?: [A-Za-z]+)*$/.test(form.name.trim())) {
-      setFormError("Name must contain letters only.");
+    const today = getToday();
+    const cleanedName = form.name.trim();
+
+    if (!/^[A-Za-z]+(?: [A-Za-z]+)*$/.test(cleanedName)) {
+      setFormError("Name must contain letters and single spaces only.");
       return;
     }
 
+    const ageNum = Number(form.age);
     if (
       form.age === "" ||
-      Number(form.age) < 0 ||
-      Number(form.age) > 120 ||
-      !Number.isInteger(Number(form.age))
+      Number.isNaN(ageNum) ||
+      ageNum < 0 ||
+      ageNum > 120 ||
+      !Number.isInteger(ageNum)
     ) {
-      setFormError("Age must be between 0 and 120.");
+      setFormError("Age must be a whole number between 0 and 120.");
       return;
     }
 
     if (!form.admission_date || form.admission_date > today) {
-      setFormError("Please enter a valid admission date.");
+      setFormError("Admission date cannot be in the future.");
       return;
     }
 
     const payload = {
       ...form,
-      name: form.name.trim(),
-      age: Number(form.age),
+      name: cleanedName,
+      age: ageNum,
     };
 
     setSaving(true);
     try {
       if (editingId) {
         await api.put(`/patients/${editingId}`, payload);
-        setSuccess("Patient updated successfully.");
+        setToast(`Updated record ${formatPatientId(editingId)}.`);
       } else {
-        await api.post("/patients", payload);
-        setSuccess("Patient added successfully.");
+        const res = await api.post("/patients", payload);
+        setToast(`Admitted ${res.data.name} (${formatPatientId(res.data.id)}).`);
       }
       setShowForm(false);
-      setForm(initialForm);
+      setForm(makeInitialForm());
       setEditingId(null);
       await loadPatients();
     } catch (err) {
       setFormError(
         err.response?.data?.detail?.[0]?.msg ||
           err.response?.data?.detail ||
-          "Unable to save patient."
+          "Unable to save patient record."
       );
     } finally {
       setSaving(false);
     }
   }
 
-  async function deletePatient(id) {
-    if (!window.confirm("Are you sure you want to delete this patient?")) {
+  async function dischargePatient(patient) {
+    if (!window.confirm(`Discharge ${patient.name} (${formatPatientId(patient.id)})?`)) {
       return;
     }
     try {
-      await api.delete(`/patients/${id}`);
-      setSuccess("Patient deleted successfully.");
+      await api.patch(`/patients/${patient.id}/discharge`);
+      setToast(`${patient.name} marked as discharged.`);
       await loadPatients();
     } catch {
-      setError("Unable to delete patient.");
+      setError("Failed to discharge patient.");
     }
   }
 
-  async function dischargePatient(id) {
-    if (!window.confirm("Mark this patient as discharged?")) {
+  async function deletePatient(patient) {
+    if (
+      !window.confirm(
+        `Permanently remove ${patient.name} (${formatPatientId(patient.id)})?`
+      )
+    ) {
       return;
     }
     try {
-      await api.patch(`/patients/${id}/discharge`);
-      setSuccess("Patient discharged successfully.");
+      await api.delete(`/patients/${patient.id}`);
+      setToast(`Removed ${patient.name}.`);
       await loadPatients();
     } catch {
-      setError("Unable to discharge patient.");
+      setError("Failed to delete patient.");
     }
   }
 
-  const clearFilters = () => {
+  function clearFilters() {
     setSearch("");
     setWard("");
     setDepartment("");
     setDoctor("");
-  };
+    setStatusTab("all");
+  }
+
+  const hasFilters = Boolean(search.trim() || ward || department || doctor || statusTab !== "all");
+  const todayStr = getToday();
 
   return (
-    <div className="app">
-      <aside className="sidebar">
-        <div className="brand">
-          <div className="brand-icon"><Activity size={24} /></div>
-          <div>
-            <h2>CareFlow</h2>
-            <span>Hospital Management</span>
+    <div className="shell">
+      <header className="navbar">
+        <div className="navbar-inner">
+          <div className="wordmark">
+            <span className="wordmark-dot" aria-hidden="true" />
+            <span className="wordmark-title">WardDesk</span>
+            <span className="wordmark-sep">/</span>
+            <span className="wordmark-sub">Patient Admissions</span>
           </div>
-        </div>
-        <div className="side-label">MAIN MENU</div>
-        <div className="nav-item active">
-          <Activity size={19} /> Dashboard
-        </div>
-        <div className="nav-item">
-          <Users size={19} /> Patients
-        </div>
-        <div className="sidebar-footer">
-          <div className="avatar">A</div>
-          <div>
-            <strong>Administrator</strong>
-            <small>Hospital Staff</small>
-          </div>
-        </div>
-      </aside>
-
-      <main className="main">
-        <header className="topbar">
-          <div>
-            <span className="breadcrumb">Hospital / Dashboard</span>
-            <h1>Patient Management</h1>
-            <p>Monitor and manage hospital admissions.</p>
-          </div>
-          <button className="primary-btn" onClick={openAddForm}>
-            <UserPlus size={18} /> Add Patient
-          </button>
-        </header>
-
-        <section className="stats">
-          <div className="stat-card">
-            <div className="stat-icon blue"><Users /></div>
-            <span>Total Patients</span>
-            <h2>{total}</h2>
-            <small>All registered patients</small>
-          </div>
-          <div className="stat-card">
-            <div className="stat-icon green"><Activity /></div>
-            <span>Admitted</span>
-            <h2>{admitted}</h2>
-            <small>Currently admitted</small>
-          </div>
-          <div className="stat-card">
-            <div className="stat-icon purple"><LogOut /></div>
-            <span>Discharged</span>
-            <h2>{discharged}</h2>
-            <small>Discharged patients</small>
-          </div>
-          <div className="stat-card">
-            <div className="stat-icon orange"><Bed /></div>
-            <span>ICU Patients</span>
-            <h2>{icu}</h2>
-            <small>Currently in ICU</small>
-          </div>
-        </section>
-
-        {success && (
-          <div className="alert success">
-            <CheckCircle size={18} /> {success}
-            <button onClick={() => setSuccess("")}><X size={16} /></button>
-          </div>
-        )}
-        {error && (
-          <div className="alert error">
-            <AlertCircle size={18} /> {error}
-            <button onClick={() => setError("")}><X size={16} /></button>
-          </div>
-        )}
-
-        <section className="content-card">
-          <div className="section-heading">
-            <div>
-              <h2>Patient Records</h2>
-              <p>View, search and manage admitted patients.</p>
-            </div>
-            <button className="refresh-btn" onClick={loadPatients}>
-              <RefreshCw size={16} /> Refresh
+          <div className="navbar-actions">
+            <button
+              type="button"
+              className="btn btn-ghost"
+              onClick={loadPatients}
+              title="Reload records"
+            >
+              <RotateCw size={15} />
+              <span>Refresh</span>
+            </button>
+            <button type="button" className="btn btn-primary" onClick={openAddForm}>
+              <Plus size={16} />
+              <span>New Admission</span>
             </button>
           </div>
+        </div>
+      </header>
 
-          <div className="filters">
-            <div className="search-box">
-              <Search size={18} />
+      <main className="page">
+        <div className="summary-strip" aria-label="Hospital occupancy summary">
+          <button
+            type="button"
+            className={`summary-cell ${statusTab === "all" ? "is-selected" : ""}`}
+            onClick={() => setStatusTab("all")}
+          >
+            <span className="summary-label">Total records</span>
+            <span className="summary-value">{stats.total}</span>
+          </button>
+          <button
+            type="button"
+            className={`summary-cell ${statusTab === "Admitted" ? "is-selected" : ""}`}
+            onClick={() => setStatusTab("Admitted")}
+          >
+            <span className="summary-label">Currently admitted</span>
+            <span className="summary-value accent-teal">{stats.admitted}</span>
+          </button>
+          <button
+            type="button"
+            className={`summary-cell ${statusTab === "Discharged" ? "is-selected" : ""}`}
+            onClick={() => setStatusTab("Discharged")}
+          >
+            <span className="summary-label">Discharged</span>
+            <span className="summary-value">{stats.discharged}</span>
+          </button>
+          <button
+            type="button"
+            className={`summary-cell ${statusTab === "ICU" ? "is-selected" : ""}`}
+            onClick={() => setStatusTab("ICU")}
+          >
+            <span className="summary-label">ICU occupied</span>
+            <span className="summary-value accent-amber">{stats.icu}</span>
+          </button>
+        </div>
+
+        {toast && (
+          <div className="banner banner-ok" role="status">
+            <Check size={15} />
+            <span>{toast}</span>
+            <button type="button" onClick={() => setToast("")} aria-label="Dismiss">
+              <X size={14} />
+            </button>
+          </div>
+        )}
+
+        {error && (
+          <div className="banner banner-err" role="alert">
+            <AlertTriangle size={15} />
+            <span>{error}</span>
+            <button type="button" onClick={() => setError("")} aria-label="Dismiss">
+              <X size={14} />
+            </button>
+          </div>
+        )}
+
+        <section className="panel">
+          <div className="toolbar">
+            <div className="search-field">
+              <Search size={15} />
               <input
-                placeholder="Search patient name..."
+                type="search"
+                placeholder="Search by patient or doctor..."
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
               />
             </div>
-            <select value={ward} onChange={(e) => setWard(e.target.value)}>
-              <option value="">All Wards</option>
-              {options.ward.map((v) => <option key={v}>{v}</option>)}
-            </select>
-            <select value={department} onChange={(e) => setDepartment(e.target.value)}>
-              <option value="">All Departments</option>
-              {options.department.map((v) => <option key={v}>{v}</option>)}
-            </select>
-            <select value={doctor} onChange={(e) => setDoctor(e.target.value)}>
-              <option value="">All Doctors</option>
-              {options.doctor.map((v) => <option key={v}>{v}</option>)}
-            </select>
+
+            <div className="filter-row">
+              <select
+                aria-label="Filter by ward"
+                value={ward}
+                onChange={(e) => setWard(e.target.value)}
+                disabled={statusTab === "ICU"}
+              >
+                <option value="">Ward: All</option>
+                {OPTIONS.ward.map((v) => (
+                  <option key={v} value={v}>
+                    {v}
+                  </option>
+                ))}
+              </select>
+
+              <select
+                aria-label="Filter by department"
+                value={department}
+                onChange={(e) => setDepartment(e.target.value)}
+              >
+                <option value="">Department: All</option>
+                {OPTIONS.department.map((v) => (
+                  <option key={v} value={v}>
+                    {v}
+                  </option>
+                ))}
+              </select>
+
+              <select
+                aria-label="Filter by doctor"
+                value={doctor}
+                onChange={(e) => setDoctor(e.target.value)}
+              >
+                <option value="">Doctor: All</option>
+                {OPTIONS.doctor.map((v) => (
+                  <option key={v} value={v}>
+                    {v}
+                  </option>
+                ))}
+              </select>
+
+              {hasFilters && (
+                <button type="button" className="btn-link" onClick={clearFilters}>
+                  Reset
+                </button>
+              )}
+            </div>
           </div>
 
-          <div className="table-wrap">
-            <table>
+          <div className="table-scroll">
+            <table className="registry-table">
               <thead>
                 <tr>
-                  <th>PATIENT</th>
-                  <th>AGE / GENDER</th>
-                  <th>WARD</th>
-                  <th>DEPARTMENT</th>
-                  <th>DOCTOR</th>
-                  <th>ADMISSION</th>
-                  <th>STATUS</th>
-                  <th>ACTIONS</th>
+                  <th>ID</th>
+                  <th>Patient</th>
+                  <th>Age / Sex</th>
+                  <th>Ward</th>
+                  <th>Department</th>
+                  <th>Attending</th>
+                  <th>Admitted</th>
+                  <th>Status</th>
+                  <th className="col-actions">Actions</th>
                 </tr>
               </thead>
               <tbody>
                 {loading ? (
-                  <tr><td colSpan="8" className="empty">Loading patients...</td></tr>
-                ) : patients.length === 0 ? (
-                  <tr><td colSpan="8" className="empty">No patients found. Add your first patient.</td></tr>
-                ) : patients.map((patient) => (
-                  <tr key={patient.id}>
-                    <td>
-                      <div className="patient-name">
-                        <div className="patient-avatar">
-                          {patient.name.charAt(0)}
-                        </div>
-                        <strong>{patient.name}</strong>
-                      </div>
-                    </td>
-                    <td>{patient.age} / {patient.gender}</td>
-                    <td>{patient.ward}</td>
-                    <td>{patient.department}</td>
-                    <td>{patient.doctor}</td>
-                    <td>{patient.admission_date}</td>
-                    <td>
-                      <span className={`status ${patient.status.toLowerCase()}`}>
-                        {patient.status}
-                      </span>
-                    </td>
-                    <td>
-                      <div className="actions">
-                        <button title="Edit" onClick={() => openEditForm(patient)}>
-                          <Pencil size={16} />
-                        </button>
-                        {patient.status === "Admitted" && (
-                          <button title="Discharge" onClick={() => dischargePatient(patient.id)}>
-                            <LogOut size={16} />
-                          </button>
-                        )}
-                        <button className="delete" title="Delete" onClick={() => deletePatient(patient.id)}>
-                          <Trash2 size={16} />
-                        </button>
-                      </div>
+                  <tr>
+                    <td colSpan="9" className="table-empty">
+                      Loading records...
                     </td>
                   </tr>
-                ))}
+                ) : patients.length === 0 ? (
+                  <tr>
+                    <td colSpan="9" className="table-empty">
+                      {hasFilters
+                        ? "No patients match the active filters."
+                        : "No admissions recorded yet. Click New Admission to add one."}
+                    </td>
+                  </tr>
+                ) : (
+                  patients.map((patient) => (
+                    <tr key={patient.id}>
+                      <td className="mono id-cell">{formatPatientId(patient.id)}</td>
+                      <td className="name-cell">{patient.name}</td>
+                      <td className="mono">
+                        {patient.age} · {patient.gender.charAt(0)}
+                      </td>
+                      <td>
+                        <span
+                          className={`ward-tag ${patient.ward === "ICU" ? "ward-icu" : ""}`}
+                        >
+                          {patient.ward}
+                        </span>
+                      </td>
+                      <td>{patient.department}</td>
+                      <td>{patient.doctor}</td>
+                      <td className="mono muted">{formatDate(patient.admission_date)}</td>
+                      <td>
+                        <span className={`state state-${patient.status.toLowerCase()}`}>
+                          <span className="state-dot" />
+                          {patient.status}
+                        </span>
+                      </td>
+                      <td className="col-actions">
+                        <div className="row-actions">
+                          <button
+                            type="button"
+                            className="icon-btn"
+                            title="Edit patient"
+                            onClick={() => openEditForm(patient)}
+                          >
+                            <Pencil size={14} />
+                          </button>
+                          {patient.status === "Admitted" && (
+                            <button
+                              type="button"
+                              className="icon-btn icon-discharge"
+                              title="Discharge patient"
+                              onClick={() => dischargePatient(patient)}
+                            >
+                              <ArrowRightFromLine size={14} />
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            className="icon-btn icon-delete"
+                            title="Delete record"
+                            onClick={() => deletePatient(patient)}
+                          >
+                            <Trash2 size={14} />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))
+                )}
               </tbody>
             </table>
           </div>
 
-          <div className="table-footer">
-            Showing {patients.length} patient records
-            <button className="clear-btn" onClick={clearFilters}>
-              Clear filters
-            </button>
+          <div className="panel-foot">
+            <span>
+              {patients.length} {patients.length === 1 ? "record" : "records"} shown
+              {statusTab !== "all" ? ` · filter: ${statusTab}` : ""}
+            </span>
           </div>
         </section>
-
-        <footer className="footer">
-          CareFlow Patient Management System · DScribe Round 1 Project
-        </footer>
       </main>
 
       {showForm && (
-        <div className="modal-overlay" onClick={() => setShowForm(false)}>
-          <div className="modal" onClick={(e) => e.stopPropagation()}>
-            <div className="modal-header">
+        <div className="backdrop" onClick={() => setShowForm(false)}>
+          <div
+            className="dialog"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="dialog-title"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="dialog-head">
               <div>
-                <h2>{editingId ? "Edit Patient" : "Add New Patient"}</h2>
-                <p>Enter patient admission details.</p>
+                <h2 id="dialog-title">
+                  {editingId
+                    ? `Edit ${formatPatientId(editingId)}`
+                    : "New Patient Admission"}
+                </h2>
+                <p>All fields marked with * are required.</p>
               </div>
-              <button className="close-btn" onClick={() => setShowForm(false)}>
-                <X />
+              <button
+                type="button"
+                className="icon-btn"
+                onClick={() => setShowForm(false)}
+                aria-label="Close"
+              >
+                <X size={16} />
               </button>
             </div>
-            <form onSubmit={savePatient}>
-              <div className="form-grid">
-                <label>
-                  Patient Name *
+
+            <form onSubmit={savePatient} className="dialog-body">
+              <div className="field-grid">
+                <label className="field field-span">
+                  Full Name *
                   <input
                     name="name"
                     value={form.name}
                     onChange={updateField}
-                    placeholder="Enter full name"
+                    placeholder="e.g. Arun Kumar"
                     required
                     pattern="[A-Za-z]+(?: [A-Za-z]+)*"
-                    title="Letters only"
+                    title="Letters and single spaces only"
+                    autoFocus
                   />
                 </label>
-                <label>
-                  Age *
+
+                <label className="field">
+                  Age (0–120) *
                   <input
                     type="number"
                     name="age"
@@ -449,64 +551,107 @@ function App() {
                     onChange={updateField}
                     min="0"
                     max="120"
-                    placeholder="Enter age"
+                    step="1"
+                    placeholder="Years"
                     required
                   />
                 </label>
-                <label>
+
+                <label className="field">
                   Gender *
                   <select name="gender" value={form.gender} onChange={updateField} required>
-                    <option value="">Select gender</option>
-                    {options.gender.map((v) => <option key={v}>{v}</option>)}
+                    <option value="">Select</option>
+                    {OPTIONS.gender.map((v) => (
+                      <option key={v} value={v}>
+                        {v}
+                      </option>
+                    ))}
                   </select>
                 </label>
-                <label>
+
+                <label className="field">
                   Ward *
                   <select name="ward" value={form.ward} onChange={updateField} required>
-                    <option value="">Select ward</option>
-                    {options.ward.map((v) => <option key={v}>{v}</option>)}
+                    <option value="">Select</option>
+                    {OPTIONS.ward.map((v) => (
+                      <option key={v} value={v}>
+                        {v}
+                      </option>
+                    ))}
                   </select>
                 </label>
-                <label>
+
+                <label className="field">
                   Department *
-                  <select name="department" value={form.department} onChange={updateField} required>
-                    <option value="">Select department</option>
-                    {options.department.map((v) => <option key={v}>{v}</option>)}
+                  <select
+                    name="department"
+                    value={form.department}
+                    onChange={updateField}
+                    required
+                  >
+                    <option value="">Select</option>
+                    {OPTIONS.department.map((v) => (
+                      <option key={v} value={v}>
+                        {v}
+                      </option>
+                    ))}
                   </select>
                 </label>
-                <label>
-                  Doctor *
+
+                <label className="field">
+                  Attending Doctor *
                   <select name="doctor" value={form.doctor} onChange={updateField} required>
-                    <option value="">Select doctor</option>
-                    {options.doctor.map((v) => <option key={v}>{v}</option>)}
+                    <option value="">Select</option>
+                    {OPTIONS.doctor.map((v) => (
+                      <option key={v} value={v}>
+                        {v}
+                      </option>
+                    ))}
                   </select>
                 </label>
-                <label>
+
+                <label className="field">
                   Admission Date *
                   <input
                     type="date"
                     name="admission_date"
                     value={form.admission_date}
                     onChange={updateField}
-                    max={today}
+                    max={todayStr}
                     required
                   />
                 </label>
-                <label>
+
+                <label className="field field-span">
                   Status *
                   <select name="status" value={form.status} onChange={updateField} required>
-                    <option>Admitted</option>
-                    <option>Discharged</option>
+                    <option value="Admitted">Admitted</option>
+                    <option value="Discharged">Discharged</option>
                   </select>
                 </label>
               </div>
-              {formError && <div className="alert error">{formError}</div>}
-              <div className="modal-actions">
-                <button type="button" className="secondary-btn" onClick={() => setShowForm(false)}>
+
+              {formError && (
+                <div className="banner banner-err" role="alert">
+                  <AlertTriangle size={15} />
+                  <span>{formError}</span>
+                </div>
+              )}
+
+              <div className="dialog-foot">
+                <button
+                  type="button"
+                  className="btn btn-ghost"
+                  onClick={() => setShowForm(false)}
+                >
                   Cancel
                 </button>
-                <button type="submit" className="primary-btn" disabled={saving}>
-                  {saving ? "Saving..." : editingId ? "Update Patient" : "Save Patient"}
+                <button type="submit" className="btn btn-primary" disabled={saving}>
+                  {saving
+                    ? "Saving..."
+                    : editingId
+                    ? "Save Changes"
+                    : "Admit Patient"}
                 </button>
               </div>
             </form>

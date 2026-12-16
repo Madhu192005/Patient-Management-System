@@ -56,6 +56,7 @@ function App() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [formError, setFormError] = useState("");
   const [success, setSuccess] = useState("");
   const [stats, setStats] = useState({
     total: 0,
@@ -113,7 +114,7 @@ function App() {
   function openAddForm() {
     setEditingId(null);
     setForm(initialForm);
-    setError("");
+    setFormError("");
     setShowForm(true);
   }
 
@@ -129,7 +130,7 @@ function App() {
       admission_date: patient.admission_date,
       status: patient.status,
     });
-    setError("");
+    setFormError("");
     setShowForm(true);
   }
 
@@ -142,11 +143,11 @@ function App() {
 
   async function savePatient(e) {
     e.preventDefault();
-    setError("");
+    setFormError("");
     setSuccess("");
 
     if (!/^[A-Za-z]+(?: [A-Za-z]+)*$/.test(form.name.trim())) {
-      setError("Name must contain letters only.");
+      setFormError("Name must contain letters only.");
       return;
     }
 
@@ -156,12 +157,12 @@ function App() {
       Number(form.age) > 120 ||
       !Number.isInteger(Number(form.age))
     ) {
-      setError("Age must be between 0 and 120.");
+      setFormError("Age must be between 0 and 120.");
       return;
     }
 
     if (!form.admission_date || form.admission_date > today) {
-      setError("Please enter a valid admission date.");
+      setFormError("Please enter a valid admission date.");
       return;
     }
 
@@ -185,7 +186,7 @@ function App() {
       setEditingId(null);
       await loadPatients();
     } catch (err) {
-      setError(
+      setFormError(
         err.response?.data?.detail?.[0]?.msg ||
           err.response?.data?.detail ||
           "Unable to save patient."
@@ -271,7 +272,7 @@ function App() {
             <div className="stat-icon blue"><Users /></div>
             <span>Total Patients</span>
             <h2>{total}</h2>
-            <small>Matching current filters</small>
+            <small>All registered patients</small>
           </div>
           <div className="stat-card">
             <div className="stat-icon green"><Activity /></div>
@@ -499,7 +500,7 @@ function App() {
                   </select>
                 </label>
               </div>
-              {error && <div className="alert error">{error}</div>}
+              {formError && <div className="alert error">{formError}</div>}
               <div className="modal-actions">
                 <button type="button" className="secondary-btn" onClick={() => setShowForm(false)}>
                   Cancel

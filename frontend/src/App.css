@@ -27,6 +27,8 @@ button {
 
 .sidebar {
   position: fixed;
+  top: 0;
+  left: 0;
   width: 245px;
   height: 100vh;
   background: #14213d;
@@ -53,6 +55,7 @@ button {
 .brand h2 {
   font-size: 19px;
   margin: 0;
+  color: #ffffff;
 }
 
 .brand span {

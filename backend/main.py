@@ -1,5 +1,6 @@
 from datetime import date
 from enum import Enum
+import os
 import re
 from typing import List, Optional
 
@@ -10,11 +11,15 @@ from sqlalchemy import Column, Date, Enum as SAEnum, Integer, String, create_eng
 from sqlalchemy.orm import Session, declarative_base, sessionmaker
 
 # 1. Database configuration
-DATABASE_URL = "sqlite:///./database.db"
+DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:///./database.db")
+if DATABASE_URL.startswith("postgres://"):
+    DATABASE_URL = DATABASE_URL.replace("postgres://", "postgresql+psycopg2://", 1)
+elif DATABASE_URL.startswith("postgresql://"):
+    DATABASE_URL = DATABASE_URL.replace("postgresql://", "postgresql+psycopg2://", 1)
 
-engine = create_engine(
-    DATABASE_URL, connect_args={"check_same_thread": False}
-)
+connect_args = {"check_same_thread": False} if DATABASE_URL.startswith("sqlite") else {}
+
+engine = create_engine(DATABASE_URL, connect_args=connect_args, pool_pre_ping=True)
 SessionLocal = sessionmaker(
     autocommit=False, autoflush=False, bind=engine
 )
@@ -37,6 +42,20 @@ class Ward(str, Enum):
     General = "General"
     ICU = "ICU"
     Private = "Private"
+
+
+class Department(str, Enum):
+    GeneralMedicine = "General Medicine"
+    Cardiology = "Cardiology"
+    Orthopedics = "Orthopedics"
+    Pediatrics = "Pediatrics"
+
+
+class Doctor(str, Enum):
+    DrRajesh = "Dr. Rajesh"
+    DrPriya = "Dr. Priya"
+    DrKumar = "Dr. Kumar"
+    DrAnitha = "Dr. Anitha"
 
 
 # 3. SQLAlchemy Patient model
@@ -63,8 +82,8 @@ class PatientBase(BaseModel):
     age: int = Field(..., ge=0, le=120)
     gender: Gender
     ward: Ward
-    department: str = Field(..., min_length=1, max_length=100)
-    doctor: str = Field(..., min_length=1, max_length=100)
+    department: Department
+    doctor: Doctor
     admission_date: date
     status: PatientStatus = PatientStatus.Admitted
 
@@ -74,14 +93,6 @@ class PatientBase(BaseModel):
         cleaned = v.strip()
         if not re.fullmatch(r"[A-Za-z]+(?: [A-Za-z]+)*", cleaned):
             raise ValueError("Name must contain only letters and spaces")
-        return cleaned
-
-    @field_validator("department", "doctor")
-    @classmethod
-    def validate_non_empty_text(cls, v: str) -> str:
-        cleaned = v.strip()
-        if not cleaned:
-            raise ValueError("Field cannot be empty or whitespace")
         return cleaned
 
     @field_validator("admission_date")
@@ -109,13 +120,15 @@ class PatientResponse(PatientBase):
 # 5. FastAPI app & CORS
 app = FastAPI(title="DScribe Patient Management API", version="1.0.0")
 
+allowed_origins_env = os.getenv("ALLOWED_ORIGINS", "")
+allowed_origins = [o.strip() for o in allowed_origins_env.split(",") if o.strip()] or [
+    "http://localhost:5173",
+    "http://127.0.0.1:5173",
+]
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        "http://localhost:5173",
-        "http://127.0.0.1:5173",
-        "*",
-    ],
+    allow_origins=allowed_origins,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
